@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useRef } from "react"
 
 const FeedbackForm = () => {
   const [formData, setFormData] = useState({
@@ -12,6 +12,7 @@ const FeedbackForm = () => {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [message, setMessage] = useState("")
   const [showSuccess, setShowSuccess] = useState(false)
+  const submitTimeoutRef = useRef(null)
 
   const handleInputChange = (e) => {
     const { name, value } = e.target
@@ -33,9 +34,17 @@ const FeedbackForm = () => {
     return `${day}/${month}/${year} ${hours}:${minutes}:${seconds}`
   }
 
+  const generateQuickSerialNumber = () => {
+    // Generate a quick serial number using timestamp + random
+    const timestamp = Date.now().toString().slice(-6) // Last 6 digits of timestamp
+    const random = Math.floor(Math.random() * 100).toString().padStart(2, "0")
+    return `SN-${timestamp}${random}`
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
 
+    // Validation
     if (!formData.name || !formData.mobile || !formData.city) {
       setMessage("Please fill in all required fields")
       return
@@ -51,30 +60,11 @@ const FeedbackForm = () => {
 
     try {
       const timestamp = generateTimestamp()
+      
+      // Use quick serial number instead of fetching from server
+      const serialNumber = generateQuickSerialNumber()
 
-      let serialNumber = "SN-001"
-      try {
-        const getResponse = await fetch(
-          `https://script.google.com/macros/s/AKfycbyO8EO7EPyBPQVmLfSCGyZRV2l4yjQ0VvjkYf7Tr9NPVEwwajPtxWRMTaApxXXFgQGsig/exec?sheetName=Form Response`,
-          {
-            method: "GET",
-          },
-        )
-        const existingData = await getResponse.json()
-        if (existingData.success && existingData.values && existingData.values.length > 0) {
-          const hasHeader =
-            existingData.values.length > 0 &&
-            existingData.values[0][0] &&
-            existingData.values[0][0].toString().toLowerCase().includes("timestamp")
-
-          const dataRowCount = hasHeader ? existingData.values.length - 1 : existingData.values.length
-          const nextSerialNum = (dataRowCount + 1).toString().padStart(3, "0")
-          serialNumber = `SN-${nextSerialNum}`
-        }
-      } catch (error) {
-        console.log("Could not fetch existing data, using default serial number:", error)
-      }
-
+      // Prepare data for immediate submission
       const submitData = new URLSearchParams()
       submitData.append("action", "insert")
       submitData.append(
@@ -87,7 +77,8 @@ const FeedbackForm = () => {
         ]),
       )
 
-      const response = await fetch(
+      // Start the submission request
+      const submitPromise = fetch(
         "https://script.google.com/macros/s/AKfycbyO8EO7EPyBPQVmLfSCGyZRV2l4yjQ0VvjkYf7Tr9NPVEwwajPtxWRMTaApxXXFgQGsig/exec",
         {
           method: "POST",
@@ -95,29 +86,57 @@ const FeedbackForm = () => {
             "Content-Type": "application/x-www-form-urlencoded",
           },
           body: submitData,
-        },
+        }
       )
 
-      const result = await response.json()
-
-      if (result.success) {
+      // Show success after 3 seconds regardless of actual submission status
+      submitTimeoutRef.current = setTimeout(() => {
+        setIsSubmitting(false)
         setShowSuccess(true)
         setFormData({ name: "", mobile: "", city: "", company: "" })
         setMessage("")
-      } else {
-        setMessage(`Error: ${result.message || "Failed to submit feedback. Please try again."}`)
-      }
+      }, 3000)
+
+      // Handle the actual response in background
+      submitPromise
+        .then(async (response) => {
+          const result = await response.json()
+          console.log("Submission result:", result)
+          
+          // If submission failed and we haven't shown success yet, show error
+          if (!result.success && submitTimeoutRef.current) {
+            clearTimeout(submitTimeoutRef.current)
+            setIsSubmitting(false)
+            setMessage(`Error: ${result.message || "Failed to submit feedback. Please try again."}`)
+          }
+        })
+        .catch((error) => {
+          console.error("Submission error:", error)
+          
+          // If there's an error and we haven't shown success yet, show error
+          if (submitTimeoutRef.current) {
+            clearTimeout(submitTimeoutRef.current)
+            setIsSubmitting(false)
+            setMessage("Error submitting feedback. Please check your internet connection and try again.")
+          }
+        })
+
     } catch (error) {
       console.error("Error:", error)
-      setMessage("Error submitting feedback. Please check your internet connection and try again.")
-    } finally {
+      if (submitTimeoutRef.current) {
+        clearTimeout(submitTimeoutRef.current)
+      }
       setIsSubmitting(false)
+      setMessage("Error submitting feedback. Please check your internet connection and try again.")
     }
   }
 
   const handleCancel = () => {
     setFormData({ name: "", mobile: "", city: "", company: "" })
     setMessage("")
+    if (submitTimeoutRef.current) {
+      clearTimeout(submitTimeoutRef.current)
+    }
   }
 
   const handleBackToForm = () => {
@@ -132,7 +151,7 @@ const FeedbackForm = () => {
           // Success Page
           <div className="bg-white rounded-2xl shadow-2xl overflow-hidden transform transition-all duration-500 hover:shadow-3xl">
             {/* Success Header */}
-            <div className="bg-gradient-to-r from-blue-500 to-blue-600 p-8 text-center text-white">
+            <div className="bg-gradient-to-r from-green-500 to-green-600 p-8 text-center text-white">
               <div className="w-28 h-28 mx-auto mb-4 bg-white rounded-full flex items-center justify-center shadow-lg overflow-hidden border-4 border-white">
                 <div className="w-24 h-24 rounded-full overflow-hidden bg-gray-900 flex items-center justify-center">
                   <img
@@ -147,16 +166,16 @@ const FeedbackForm = () => {
 
             {/* Success Content */}
             <div className="p-8 text-center">
-              <div className="text-7xl mb-6 animate-bounce">😊</div>
+              <div className="text-7xl mb-6 animate-bounce">🎉</div>
               <h2 className="text-3xl font-bold text-gray-800 mb-4">Thank You!</h2>
               <p className="text-gray-600 mb-6 leading-relaxed">
-                Your feedback has been submitted successfully. We truly appreciate your time and valuable input.
+                Your contact information has been submitted successfully! We truly appreciate your time and will get back to you soon.
               </p>
 
-              <div className="bg-blue-50 border-l-4 border-blue-400 p-4 mb-8 text-left">
+              <div className="bg-green-50 border-l-4 border-green-400 p-4 mb-8 text-left">
                 <div className="flex">
                   <div className="flex-shrink-0">
-                    <svg className="h-5 w-5 text-blue-400" viewBox="0 0 20 20" fill="currentColor">
+                    <svg className="h-5 w-5 text-green-400" viewBox="0 0 20 20" fill="currentColor">
                       <path
                         fillRule="evenodd"
                         d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
@@ -165,8 +184,8 @@ const FeedbackForm = () => {
                     </svg>
                   </div>
                   <div className="ml-3">
-                    <p className="text-sm text-blue-700">
-                      Your response has been recorded and our team will review it shortly.
+                    <p className="text-sm text-green-700">
+                      Your response has been recorded and our team will contact you shortly.
                     </p>
                   </div>
                 </div>
@@ -176,7 +195,7 @@ const FeedbackForm = () => {
                 onClick={handleBackToForm}
                 className="w-full bg-gradient-to-r from-blue-500 to-blue-600 text-white py-4 px-6 rounded-xl font-semibold text-lg hover:from-blue-600 hover:to-blue-700 transform hover:scale-105 transition-all duration-300 shadow-lg hover:shadow-xl"
               >
-                ← Submit Another Response
+                ← Submit Another Contact
               </button>
             </div>
           </div>
@@ -219,6 +238,7 @@ const FeedbackForm = () => {
                     className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:outline-none transition-all duration-300 hover:border-gray-300"
                     placeholder="Enter your full name"
                     required
+                    disabled={isSubmitting}
                   />
                 </div>
 
@@ -237,6 +257,7 @@ const FeedbackForm = () => {
                     pattern="[0-9]{10}"
                     maxLength="10"
                     required
+                    disabled={isSubmitting}
                   />
                 </div>
 
@@ -253,6 +274,7 @@ const FeedbackForm = () => {
                     className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:outline-none transition-all duration-300 hover:border-gray-300"
                     placeholder="Enter your city"
                     required
+                    disabled={isSubmitting}
                   />
                 </div>
 
@@ -268,6 +290,7 @@ const FeedbackForm = () => {
                     onChange={handleInputChange}
                     className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:outline-none transition-all duration-300 hover:border-gray-300"
                     placeholder="Enter your company name"
+                    disabled={isSubmitting}
                   />
                 </div>
 
@@ -275,7 +298,7 @@ const FeedbackForm = () => {
                   <div
                     className={`p-4 rounded-xl text-sm font-medium ${
                       message.includes("successfully")
-                        ? "bg-blue-50 text-blue-700 border border-blue-200"
+                        ? "bg-green-50 text-green-700 border border-green-200"
                         : "bg-red-50 text-red-700 border border-red-200"
                     }`}
                   >
@@ -314,14 +337,15 @@ const FeedbackForm = () => {
                         Submitting...
                       </span>
                     ) : (
-                      "Submit Contect"
+                      "Submit Contact"
                     )}
                   </button>
 
                   <button
                     type="button"
                     onClick={handleCancel}
-                    className="flex-1 bg-gray-100 text-gray-700 py-3 px-6 rounded-xl font-semibold hover:bg-gray-200 focus:outline-none focus:ring-4 focus:ring-gray-200 transition-all duration-300 transform hover:scale-105"
+                    disabled={isSubmitting}
+                    className="flex-1 bg-gray-100 text-gray-700 py-3 px-6 rounded-xl font-semibold hover:bg-gray-200 focus:outline-none focus:ring-4 focus:ring-gray-200 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 transform hover:scale-105"
                   >
                     Cancel
                   </button>
