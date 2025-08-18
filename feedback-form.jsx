@@ -49,15 +49,6 @@ const FeedbackForm = () => {
     setIsSubmitting(true)
     setMessage("")
 
-    // Show success page after exactly 3 seconds
-    const successTimer = setTimeout(() => {
-      setShowSuccess(true)
-      setFormData({ name: "", mobile: "", city: "", company: "" })
-      setMessage("")
-      setIsSubmitting(false)
-    }, 3000)
-
-    // Continue with API submission in background
     try {
       const timestamp = generateTimestamp()
 
@@ -109,17 +100,19 @@ const FeedbackForm = () => {
 
       const result = await response.json()
 
-      if (!result.success) {
-        console.error("Background submission failed:", result.message)
-        // Note: User won't see this error as they're already on success page
+      if (result.success) {
+        setShowSuccess(true)
+        setFormData({ name: "", mobile: "", city: "", company: "" })
+        setMessage("")
+      } else {
+        setMessage(`Error: ${result.message || "Failed to submit feedback. Please try again."}`)
       }
     } catch (error) {
-      console.error("Background submission error:", error)
-      // Note: User won't see this error as they're already on success page
+      console.error("Error:", error)
+      setMessage("Error submitting feedback. Please check your internet connection and try again.")
+    } finally {
+      setIsSubmitting(false)
     }
-
-    // Clear the timer reference (though it would have already fired)
-    clearTimeout(successTimer)
   }
 
   const handleCancel = () => {
@@ -321,7 +314,7 @@ const FeedbackForm = () => {
                         Submitting...
                       </span>
                     ) : (
-                      "Submit Contact"
+                      "Submit Contect"
                     )}
                   </button>
 
